@@ -1,14 +1,36 @@
 import re
 
+from comet.core.logger import logger
 from comet.scrapers.models import ScrapeRequest, ScrapeResult
 
 
+async def _response_error(response) -> str:
+    detail = ""
+    try:
+        body = await response.json()
+    except Exception:
+        body = None
+    if isinstance(body, dict):
+        detail = body.get("reason") or body.get("error") or ""
+        retry_after = body.get("retryAfterSeconds")
+        if retry_after is not None:
+            detail = f"{detail} (retry after {retry_after}s)".strip()
+    if not detail:
+        try:
+            detail = (await response.text()).strip()[:200]
+        except Exception:
+            detail = ""
+    return f"HTTP {response.status}: {detail}" if detail else f"HTTP {response.status}"
+
+
 async def fetch_streams(session, url: str, request: ScrapeRequest) -> list[dict]:
-    async with session.get(
-        f"{url}/stream/{request.media_type}/{request.media_id}.json"
-    ) as response:
+    request_url = f"{url}/stream/{request.media_type}/{request.media_id}.json"
+    async with session.get(request_url) as response:
         if response.status == 404:
+            logger.warning(f"Stremio addon returned 404 for {request_url}")
             return []
+        if response.status != 200:
+            raise RuntimeError(await _response_error(response))
         payload = await response.json()
 
     streams = payload.get("streams") if isinstance(payload, dict) else None

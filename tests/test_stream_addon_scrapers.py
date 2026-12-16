@@ -16,9 +16,10 @@ from comet.scrapers.torrentsdb import TorrentsDBScraper
 
 
 class _Response:
-    def __init__(self, payload):
+    def __init__(self, payload, status=200, text=None):
         self.payload = payload
-        self.status = 200
+        self.status = status
+        self._text = text
 
     async def __aenter__(self):
         return self
@@ -27,15 +28,24 @@ class _Response:
         pass
 
     async def json(self):
+        if isinstance(self.payload, Exception):
+            raise self.payload
         return self.payload
+
+    async def text(self):
+        if self._text is not None:
+            return self._text
+        return str(self.payload)
 
 
 class _Session:
-    def __init__(self, payload):
+    def __init__(self, payload, status=200, text=None):
         self.payload = payload
+        self.status = status
+        self.text = text
 
     def get(self, url, **kwargs):
-        return _Response(self.payload)
+        return _Response(self.payload, self.status, self.text)
 
 
 REQUEST = ScrapeRequest(
@@ -183,6 +193,42 @@ class StreamAddonScraperTests(unittest.IsolatedAsyncioTestCase):
                 }
             ],
         )
+
+    async def test_stremio_scrapers_log_rate_limit_response(self):
+        session = _Session(
+            {
+                "error": "Too Many Requests - Temporarily Blacklisted",
+                "reason": "Torrent Stream flood",
+                "retryAfterSeconds": 192,
+            },
+            status=429,
+        )
+        scraper = IlCorsaroViolaScraper(None, session, "https://icv.test")
+        with patch("comet.scrapers.ilcorsaroviola.log_scraper_error") as log_error:
+            torrents = await scraper.scrape(REQUEST)
+
+        self.assertEqual(torrents, [])
+        log_error.assert_called_once()
+        error = log_error.call_args.args[3]
+        self.assertIsInstance(error, RuntimeError)
+        self.assertIn("429", str(error))
+        self.assertIn("Torrent Stream flood", str(error))
+        self.assertIn("retry after 192s", str(error))
+
+    async def test_stremio_scrapers_log_non_json_error_body(self):
+        session = _Session(
+            ValueError("unexpected mimetype text/html"),
+            status=403,
+            text="<html><body>Blocked</body></html>",
+        )
+        scraper = MeteorScraper(None, session, "https://meteor.test")
+        with patch("comet.scrapers.meteor.log_scraper_error") as log_error:
+            torrents = await scraper.scrape(REQUEST)
+
+        self.assertEqual(torrents, [])
+        error = log_error.call_args.args[3]
+        self.assertIn("403", str(error))
+        self.assertIn("Blocked", str(error))
 
     async def test_torrentsdb_isolates_malformed_stream(self):
         payload = {

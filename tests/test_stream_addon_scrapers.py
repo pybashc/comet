@@ -4,8 +4,10 @@ from unittest.mock import AsyncMock, patch
 from comet.scrapers.aiostreams import AiostreamsScraper
 from comet.scrapers.comet import CometScraper
 from comet.scrapers.debridio import DebridioScraper
+from comet.scrapers.ilcorsaroviola import IlCorsaroViolaScraper
 from comet.scrapers.jackettio import JackettioScraper
 from comet.scrapers.mediafusion import MediaFusionScraper
+from comet.scrapers.meteor import MeteorScraper
 from comet.scrapers.models import ScrapeRequest
 from comet.scrapers.peerflix import PeerflixScraper
 from comet.scrapers.seadex import SeaDexScraper
@@ -103,6 +105,83 @@ class StreamAddonScraperTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [torrent["tracker"] for torrent in torrents],
             ["AIOStreams", "AIOStreams|Usenet"],
+        )
+
+    async def test_meteor_uses_selected_anime_file(self):
+        request = REQUEST.model_copy(
+            update={"media_type": "series", "media_id": "kitsu:7442:1"}
+        )
+        session = _Session(
+            {
+                "streams": [
+                    {"infoHash": "B" * 40, "behaviorHints": "invalid"},
+                    {"url": "https://example.test/video"},
+                    {
+                        "infoHash": "A" * 40,
+                        "fileIdx": 0,
+                        "sources": ["tracker:first"],
+                        "behaviorHints": {
+                            "filename": "Show.S01E01.mkv",
+                            "videoSize": 1234,
+                            "folderSize": 9999,
+                            "seeders": 0,
+                        },
+                    },
+                ]
+            }
+        )
+        scraper = MeteorScraper(None, session, "https://meteor.test")
+        with patch.object(session, "get", wraps=session.get) as get:
+            torrents = await scraper.scrape(request)
+        get.assert_called_once_with(
+            "https://meteor.test/stream/series/kitsu:7442:1.json"
+        )
+        self.assertEqual(
+            torrents,
+            [
+                {
+                    "title": "Show.S01E01.mkv",
+                    "infoHash": "a" * 40,
+                    "fileIndex": 0,
+                    "size": 1234,
+                    "seeders": 0,
+                    "tracker": "Meteor",
+                    "sources": ["tracker:first"],
+                }
+            ],
+        )
+
+    async def test_ilcorsaroviola_reads_provider_and_file_metadata(self):
+        session = _Session(
+            {
+                "streams": [
+                    None,
+                    {"filename": "Bad", "infoHash": "A" * 40, "sources": [None]},
+                    {
+                        "title": "🎬 Movie.mkv\n🔗 💾 Torrentio (RARBG) 👥 12",
+                        "filename": "Movie.mkv",
+                        "infoHash": "B" * 40,
+                        "size": 4321,
+                        "_meta": {"seeders": 12},
+                    },
+                ]
+            }
+        )
+        scraper = IlCorsaroViolaScraper(None, session, "https://icv.test")
+        torrents = await scraper.scrape(REQUEST)
+        self.assertEqual(
+            torrents,
+            [
+                {
+                    "title": "Movie.mkv",
+                    "infoHash": "b" * 40,
+                    "fileIndex": None,
+                    "size": 4321,
+                    "seeders": 12,
+                    "tracker": "IlCorsaroViola|Torrentio (RARBG)",
+                    "sources": [],
+                }
+            ],
         )
 
     async def test_torrentsdb_isolates_malformed_stream(self):

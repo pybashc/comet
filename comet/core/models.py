@@ -55,6 +55,8 @@ _SCRAPER_MODE_FIELDS = (
     "SCRAPE_TORBOX",
     "SCRAPE_TORRENTSDB",
     "SCRAPE_PEERFLIX",
+    "SCRAPE_METEOR",
+    "SCRAPE_ILCORSAROVIOLA",
 )
 _POSITIVE_WORK_COUNT_FIELDS = (
     "EXECUTOR_MAX_WORKERS",
@@ -218,6 +220,10 @@ class AppSettings(ServerSettings):
     TORBOX_API_KEY: str | None = None
     SCRAPE_TORRENTSDB: bool | str = False
     SCRAPE_PEERFLIX: bool | str = False
+    SCRAPE_METEOR: bool | str = False
+    METEOR_URL: str | list[str] = "https://meteorfortheweebs.midnightignite.me"
+    SCRAPE_ILCORSAROVIOLA: bool | str = False
+    ILCORSAROVIOLA_URL: str | list[str] = "https://icv.stremio-italia.eu"
     CUSTOM_HEADER_HTML: str | None = None
     PROXY_DEBRID_STREAM: bool | None = False
     PROXY_DEBRID_STREAM_PASSWORD: str | None = Field(default_factory=_generate_secret)
@@ -618,6 +624,8 @@ class AppSettings(ServerSettings):
         "COMET_URL",
         "ZILEAN_URL",
         "TORRENTIO_URL",
+        "METEOR_URL",
+        "ILCORSAROVIOLA_URL",
         "MEDIAFUSION_URL",
         "AIOSTREAMS_URL",
         "JACKETTIO_URL",

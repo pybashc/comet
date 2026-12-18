@@ -27,6 +27,7 @@ from comet.core.logger import logger
 from comet.core.scrape import normalize_scraper_timeout_selector
 from comet.core.server_settings import ServerSettings
 
+DEFAULT_PEERFLIX_URL = "https://addon.peerflix.mov"
 _SECRET_ALPHABET = string.ascii_letters + string.digits
 
 
@@ -221,6 +222,7 @@ class AppSettings(ServerSettings):
     TORBOX_API_KEY: str | None = None
     SCRAPE_TORRENTSDB: bool | str = False
     SCRAPE_PEERFLIX: bool | str = False
+    PEERFLIX_URL: str | list[str] = DEFAULT_PEERFLIX_URL
     SCRAPE_CAULDRON: bool | str = False
     CAULDRON_URL: str | list[str] = "https://cauldron.forthewizards.uk"
     SCRAPE_METEOR: bool | str = False
@@ -627,6 +629,7 @@ class AppSettings(ServerSettings):
         "COMET_URL",
         "ZILEAN_URL",
         "TORRENTIO_URL",
+        "PEERFLIX_URL",
         "CAULDRON_URL",
         "METEOR_URL",
         "ILCORSAROVIOLA_URL",

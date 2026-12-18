@@ -320,6 +320,72 @@ class StreamAddonScraperTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([torrent["seeders"] for torrent in torrents], [12, None])
 
+    async def test_peerflix_title_metadata_and_default_url(self):
+        session = _Session(
+            {
+                "streams": [
+                    {
+                        "title": "Movie.4K\nMovie.mkv\n🇪🇸\n  👤 18 💾 1.5 GB 🌐 PelisPanda",
+                        "infoHash": "A" * 40,
+                        "fileIdx": 0,
+                        "sources": ["tracker:first"],
+                    },
+                    {
+                        "title": "Another.Movie\n🇪🇸\n  👤 0 🌐 Peerflix",
+                        "infoHash": "B" * 40,
+                        "fileIdx": None,
+                        "sources": [],
+                    },
+                ]
+            }
+        )
+        scraper = PeerflixScraper(None, session)
+        with patch.object(session, "get", wraps=session.get) as get:
+            torrents = await scraper.scrape(REQUEST)
+        get.assert_called_once_with(
+            "https://addon.peerflix.mov/stream/movie/tt123.json"
+        )
+        self.assertEqual(len(torrents), 2)
+        self.assertEqual(
+            torrents[0],
+            {
+                "title": "Movie.4K",
+                "infoHash": "a" * 40,
+                "fileIndex": 0,
+                "seeders": 18,
+                "size": 1610612736,
+                "tracker": "Peerflix|PelisPanda",
+                "sources": ["tracker:first"],
+            },
+        )
+        self.assertIsNone(torrents[1]["fileIndex"])
+        self.assertIsNone(torrents[1]["size"])
+        self.assertEqual(torrents[1]["seeders"], 0)
+        self.assertEqual(torrents[1]["tracker"], "Peerflix")
+
+    async def test_peerflix_legacy_instance_preserves_exact_size(self):
+        session = _Session(
+            {
+                "streams": [
+                    {
+                        "description": "Show.S01E01\n👤 4 💾 1 MB 🌐 RARBG",
+                        "infoHash": "C" * 40,
+                        "fileIdx": 2,
+                        "sources": [],
+                        "seed": 0,
+                        "sizebytes": 1048577,
+                    }
+                ]
+            }
+        )
+        scraper = PeerflixScraper(None, session, "https://legacy.test")
+        with patch.object(session, "get", wraps=session.get) as get:
+            torrents = await scraper.scrape(REQUEST)
+        get.assert_called_once_with("https://legacy.test/stream/movie/tt123.json")
+        self.assertEqual(torrents[0]["size"], 1048577)
+        self.assertEqual(torrents[0]["seeders"], 0)
+        self.assertEqual(torrents[0]["tracker"], "Peerflix|RARBG")
+
     async def test_peerflix_isolates_malformed_stream(self):
         payload = {
             "streams": [

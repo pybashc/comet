@@ -392,6 +392,38 @@ class IndexerScraperTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(torrents, [])
 
+    async def test_stremthru_preserves_optional_size_and_seeders(self):
+        xml = f"""
+        <rss xmlns:torznab="http://torznab.com/schemas/2015/feed">
+          <channel>
+            <item>
+              <title>Movie.1080p</title>
+              <torznab:attr name="infohash" value="{'a' * 40}" />
+              <torznab:attr name="seeders" value="35" />
+            </item>
+            <item>
+              <title>Movie.720p</title>
+              <torznab:attr name="infohash" value="{'b' * 40}" />
+              <torznab:attr name="size" value="1000" />
+              <torznab:attr name="seeders" value="0" />
+            </item>
+            <item>
+              <title>Movie.480p</title>
+              <torznab:attr name="infohash" value="{'c' * 40}" />
+              <torznab:attr name="size" value="-1" />
+              <torznab:attr name="seeders" value="unknown" />
+            </item>
+            <item><title>Missing hash</title></item>
+          </channel>
+        </rss>
+        """
+        scraper = StremthruScraper(None, _StremthruSession(xml), "https://test")
+        torrents = await scraper.scrape(REQUEST)
+        self.assertEqual(
+            [(t["size"], t["seeders"]) for t in torrents],
+            [(None, 35), (1000, 0), (None, None)],
+        )
+
     async def test_stremthru_discards_invalid_magnets_before_filtering(self):
         xml = """
         <rss xmlns:torznab="http://torznab.com/schemas/2015/feed">

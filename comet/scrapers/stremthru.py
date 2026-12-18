@@ -8,6 +8,16 @@ from comet.services.anime import anime_mapper
 _INVALID_MAGNET_TITLE = "Invalid Magnet"
 
 
+def _optional_count(value: str | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        number = int(value)
+    except ValueError:
+        return None
+    return number if number >= 0 else None
+
+
 class StremthruScraper(BaseScraper):
     def __init__(self, manager, session, url: str):
         super().__init__(manager, session, url)
@@ -36,6 +46,7 @@ class StremthruScraper(BaseScraper):
                         continue
 
                     size = None
+                    seeders = None
                     info_hash = None
                     indexer_name = None
 
@@ -47,13 +58,15 @@ class StremthruScraper(BaseScraper):
                         attr_value = attr.get("value")
 
                         if attr_name == "size":
-                            size = int(attr_value)
+                            size = _optional_count(attr_value)
+                        elif attr_name == "seeders":
+                            seeders = _optional_count(attr_value)
                         elif attr_name == "infohash":
                             info_hash = attr_value
                         elif attr_name == "indexername" and attr_value:
                             indexer_name = attr_value.strip() or None
 
-                    if size is None or info_hash is None:
+                    if not info_hash:
                         continue
 
                     tracker = "StremThru" + (f"|{indexer_name}" if indexer_name else "")
@@ -63,7 +76,7 @@ class StremthruScraper(BaseScraper):
                             "title": title,
                             "infoHash": info_hash,
                             "fileIndex": None,
-                            "seeders": None,
+                            "seeders": seeders,
                             "size": size,
                             "tracker": tracker,
                             "sources": [],

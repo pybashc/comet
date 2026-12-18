@@ -16,7 +16,7 @@
 - IP-Based Max Connection Limit
 - Administration Dashboard with Bandwidth Manager, Metrics and more...
 - Production-ready [Prometheus and Grafana observability](docs/advanced/07-observability.md)
-- Supported Scrapers: Jackett, Prowlarr, Torrentio, Zilean, MediaFusion, Debridio, StremThru, AIOStreams, Comet, Jackettio, TorBox, Nyaa, BitMagnet, TorrentsDB, Peerflix, Meteor, IlCorsaroViola, DMM and SeaDex
+- Supported Scrapers: Jackett, Prowlarr, Torrentio, Zilean, MediaFusion, Debridio, StremThru, AIOStreams, Comet, Jackettio, TorBox, Nyaa, BitMagnet, TorrentsDB, Peerflix, Cauldron, Meteor, IlCorsaroViola, DMM and SeaDex
 - Caching system ft. SQLite / PostgreSQL
 - Blazing Fast Background Scraper
 - Debrid Account Scraper: Scrape torrents directly from your debrid account library

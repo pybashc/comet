@@ -55,6 +55,7 @@ _SCRAPER_MODE_FIELDS = (
     "SCRAPE_TORBOX",
     "SCRAPE_TORRENTSDB",
     "SCRAPE_PEERFLIX",
+    "SCRAPE_CAULDRON",
     "SCRAPE_METEOR",
     "SCRAPE_ILCORSAROVIOLA",
 )
@@ -220,6 +221,8 @@ class AppSettings(ServerSettings):
     TORBOX_API_KEY: str | None = None
     SCRAPE_TORRENTSDB: bool | str = False
     SCRAPE_PEERFLIX: bool | str = False
+    SCRAPE_CAULDRON: bool | str = False
+    CAULDRON_URL: str | list[str] = "https://cauldron.forthewizards.uk"
     SCRAPE_METEOR: bool | str = False
     METEOR_URL: str | list[str] = "https://meteorfortheweebs.midnightignite.me"
     SCRAPE_ILCORSAROVIOLA: bool | str = False
@@ -624,6 +627,7 @@ class AppSettings(ServerSettings):
         "COMET_URL",
         "ZILEAN_URL",
         "TORRENTIO_URL",
+        "CAULDRON_URL",
         "METEOR_URL",
         "ILCORSAROVIOLA_URL",
         "MEDIAFUSION_URL",

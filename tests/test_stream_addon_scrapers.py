@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from comet.scrapers.aiostreams import AiostreamsScraper
+from comet.scrapers.cauldron import CauldronScraper
 from comet.scrapers.comet import CometScraper
 from comet.scrapers.debridio import DebridioScraper
 from comet.scrapers.ilcorsaroviola import IlCorsaroViolaScraper
@@ -116,6 +117,69 @@ class StreamAddonScraperTests(unittest.IsolatedAsyncioTestCase):
             [torrent["tracker"] for torrent in torrents],
             ["AIOStreams", "AIOStreams|Usenet"],
         )
+
+    async def test_cauldron_requests_p2p_and_parses_episode(self):
+        session = _Session(
+            {
+                "streams": [
+                    {"externalUrl": "https://cauldron.test/configure"},
+                    {"title": "Bad", "infoHash": "invalid"},
+                    {
+                        "title": "Show.S01E01.mkv\nQuality: 720p\nSeeds: 0\nSize: 465 MB",
+                        "infoHash": "A" * 40,
+                        "fileIdx": 0,
+                        "sources": ["tracker:first"],
+                        "behaviorHints": {
+                            "indexer": "Comet|The Pirate Bay",
+                            "seeders": 0,
+                        },
+                    },
+                ]
+            }
+        )
+        request = REQUEST.model_copy(
+            update={"media_type": "series", "media_id": "kitsu:7442:1"}
+        )
+        scraper = CauldronScraper(None, session, "https://cauldron.test")
+        with patch.object(session, "get", wraps=session.get) as get:
+            torrents = await scraper.scrape(request)
+        get.assert_called_once_with(
+            "https://cauldron.test/eyJwcm92aWRlcnMiOltdfQ/stream/series/kitsu:7442:1.json"
+        )
+        self.assertEqual(
+            torrents,
+            [
+                {
+                    "title": "Show.S01E01.mkv",
+                    "infoHash": "a" * 40,
+                    "fileIndex": 0,
+                    "seeders": 0,
+                    "size": 465 * 1024**2,
+                    "tracker": "Cauldron|Comet|The Pirate Bay",
+                    "sources": ["tracker:first"],
+                }
+            ],
+        )
+
+    async def test_cauldron_movie_prefers_exact_size_when_available(self):
+        movie = {"title": "Movie.1080p\nSize: 1.5 GB", "infoHash": "b" * 40}
+        session = _Session(
+            {
+                "streams": [
+                    movie,
+                    {
+                        **movie,
+                        "infoHash": "c" * 40,
+                        "behaviorHints": {"videoSize": 1610612737},
+                    },
+                ]
+            }
+        )
+        scraper = CauldronScraper(None, session, "https://cauldron.test")
+        torrents = await scraper.scrape(REQUEST)
+        self.assertEqual([t["size"] for t in torrents], [1610612736, 1610612737])
+        self.assertIsNone(torrents[0]["fileIndex"])
+        self.assertEqual(torrents[0]["tracker"], "Cauldron")
 
     async def test_meteor_uses_selected_anime_file(self):
         request = REQUEST.model_copy(

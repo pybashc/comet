@@ -591,6 +591,11 @@ def log_startup_info(settings):
 
     logger.log(
         "COMET",
+        f"Cauldron Scraper: {settings.format_scraper_mode(settings.SCRAPE_CAULDRON)}",
+    )
+
+    logger.log(
+        "COMET",
         f"Meteor Scraper: {settings.format_scraper_mode(settings.SCRAPE_METEOR)}",
     )
 

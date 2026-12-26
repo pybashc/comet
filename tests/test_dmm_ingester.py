@@ -2,9 +2,51 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from comet.services import dmm_ingester as dmm
 from comet.services.dmm_ingester import extract_zip_sync, process_file_sync
+
+
+class DmmRetryTests(unittest.IsolatedAsyncioTestCase):
+    def test_retry_after_respects_date_and_fallback(self):
+        with patch.object(dmm.time, "time", return_value=100.5):
+            self.assertEqual(dmm._retry_delay("Thu, 01 Jan 1970 00:05:00 GMT", 60), 200)
+        self.assertEqual(dmm._retry_delay("invalid", 120), 120)
+        self.assertEqual(dmm._retry_delay(None, 240), 240)
+        self.assertEqual(dmm._retry_delay("1", 60), 60)
+
+    async def test_archive_rate_limit_retries_after_lock_release(self):
+        ingester = dmm.DMMIngester()
+        ingester.is_running = True
+        session = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        response.status = 429
+        response.headers = {"Retry-After": "90"}
+        lock = AsyncMock()
+        lock.acquire.return_value = True
+        delays = []
+
+        async def run(operation):
+            return await operation
+
+        async def sleep(delay):
+            delays.append(delay)
+            self.assertEqual(lock.release.await_count, len(delays))
+            if len(delays) == 2:
+                ingester.is_running = False
+
+        lock.run.side_effect = run
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(dmm, "TEMP_DIR", str(Path(tmp) / "dmm")),
+            patch.object(dmm, "DistributedLock", return_value=lock),
+            patch.object(dmm.http_client_manager, "get_session", return_value=session),
+            patch.object(dmm.asyncio, "sleep", side_effect=sleep),
+        ):
+            await ingester._run_continuous()
+        self.assertEqual(delays, [90, 120])
+        self.assertEqual(session.get.call_count, 2)
 
 
 class DmmArchiveTests(unittest.TestCase):

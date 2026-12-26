@@ -3,6 +3,7 @@ import time
 
 from RTN import DefaultRanking, ParsedData
 
+from comet.core.database import encode_json_param
 from comet.core.execution import get_executor
 from comet.core.logger import logger
 from comet.core.models import CometSettingsModel, database, settings
@@ -164,9 +165,13 @@ class TorrentManager:
             f"🔤 Indexer titles ({len(request.query_titles)}): {titles}",
         )
 
-        async for scraper_name, results, response_time, _outcome, completed_entries in (
-            scraper_manager.scrape_all(request)
-        ):
+        async for (
+            scraper_name,
+            results,
+            response_time,
+            _outcome,
+            completed_entries,
+        ) in scraper_manager.scrape_all(request):
             if context == ScrapeContext.LIVE:
                 self.live_successful_scrapers.update(completed_entries)
             await self.filter_manager(scraper_name, results, response_time)
@@ -197,10 +202,59 @@ class TorrentManager:
             self.search_episode,
         )
         query = (
-            "SELECT info_hash, file_index, title, seeders, size, tracker, sources_json, parsed_json, episode, updated_at "
+            "SELECT media_id, season_norm, episode_norm, info_hash, file_index, title, "
+            "seeders, size, tracker, sources_json, parsed_json, episode, updated_at "
             + where_clause
         )
         return await database.fetch_all(query, params)
+
+    async def _recover_cached_parses(self, invalid):
+        # Old or incomplete cache entries can still have a usable release name.
+        # Apply the same title, year and adult checks as a new scrape.
+        candidates = [
+            {"infoHash": key, "title": row["title"]}
+            for key, row in invalid.items()
+            if isinstance(row["title"], str) and row["title"].strip()
+        ]
+        recovered = {}
+        repairs = []
+        for item in await self._filter_torrents(candidates):
+            key = item["infoHash"]
+            row = invalid[key]
+            recovered[key] = item["parsed"]
+            repairs.append(
+                {
+                    "media_id": row["media_id"],
+                    "season_norm": row["season_norm"],
+                    "episode_norm": row["episode_norm"],
+                    "info_hash": key,
+                    "title": row["title"],
+                    "previous": row["parsed_json"] or "",
+                    "parsed": encode_json_param(item["parsed"].model_dump()),
+                }
+            )
+
+        # Preserve freshness and avoid overwriting a concurrent scrape.
+        if repairs:
+            try:
+                await database.execute_many(
+                    """
+                    UPDATE torrents SET parsed_json = :parsed
+                    WHERE media_id = :media_id AND info_hash = :info_hash
+                      AND season_norm = :season_norm AND episode_norm = :episode_norm
+                      AND title = :title AND COALESCE(parsed_json, '') = :previous
+                    """,
+                    repairs,
+                )
+            except Exception as exc:
+                logger.warning(
+                    f"Could not persist torrent cache repairs for {self.media_id}: {type(exc).__name__}"
+                )
+        logger.log(
+            "SCRAPER",
+            f"Rebuilt {len(recovered)}/{len(invalid)} invalid cached parses for {self.media_id}",
+        )
+        return recovered
 
     async def get_cached_torrents(self):
         rows = []
@@ -245,12 +299,25 @@ class TorrentManager:
 
             rows = list(best_rows.values())
 
+        parsed_by_hash = {}
+        invalid = {}
         for row in rows:
-            parsed_data = load_cached_parsed(row["parsed_json"])
-            if parsed_data is None:
+            parsed = load_cached_parsed(row["parsed_json"])
+            if parsed is None:
+                invalid[row["info_hash"]] = row
+            else:
+                parsed_by_hash[row["info_hash"]] = parsed
+        if invalid:
+            try:
+                parsed_by_hash.update(await self._recover_cached_parses(invalid))
+            except Exception as exc:
                 logger.warning(
-                    f"Skipping torrent cache row with invalid parsed data: {row['info_hash']}"
+                    f"Could not rebuild {len(invalid)} cached parses for {self.media_id}: {type(exc).__name__}"
                 )
+
+        for row in rows:
+            parsed_data = parsed_by_hash.get(row["info_hash"])
+            if parsed_data is None:
                 continue
             ensure_multi_language(parsed_data)
 
@@ -378,13 +445,16 @@ class TorrentManager:
         if not new_torrents:
             return
 
+        self.ready_to_cache.extend(await self._filter_torrents(new_torrents))
+
+    async def _filter_torrents(self, torrents):
         loop = asyncio.get_running_loop()
         chunk_size = 20
         tasks = [
             loop.run_in_executor(
                 get_executor(),
                 filter_worker,
-                new_torrents[i : i + chunk_size],
+                torrents[i : i + chunk_size],
                 self.title,
                 self.year,
                 self.year_end,
@@ -392,11 +462,10 @@ class TorrentManager:
                 self.aliases,
                 self.remove_adult_content,
             )
-            for i in range(0, len(new_torrents), chunk_size)
+            for i in range(0, len(torrents), chunk_size)
         ]
         results = await asyncio.gather(*tasks)
-        for result in results:
-            self.ready_to_cache.extend(result)
+        return [item for batch in results for item in batch]
 
     async def rank_torrents(
         self,

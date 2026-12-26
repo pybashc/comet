@@ -9,6 +9,27 @@ from comet.core.models import settings as runtime_settings
 
 
 class AppSettingsTests(unittest.TestCase):
+    def test_startup_omits_database_credentials(self):
+        with (
+            patch("comet.core.database.IS_SQLITE", False),
+            patch.object(
+                runtime_settings, "DATABASE_URL", "user:private@db:5432/comet"
+            ),
+            patch.object(
+                runtime_settings,
+                "DATABASE_READ_REPLICA_URLS",
+                ["postgres://user:hidden@replica/comet"],
+            ),
+            patch("comet.core.logger.logger.log") as log,
+            patch("comet.core.logger.logger.warning"),
+        ):
+            log_startup_info(runtime_settings)
+
+        messages = str(log.call_args_list)
+        self.assertIn("Read Replicas: 1", messages)
+        self.assertNotIn("user:private", messages)
+        self.assertNotIn("user:hidden", messages)
+
     def test_startup_logs_indexer_title_configuration(self):
         with (
             patch.object(runtime_settings, "INDEXER_LANGUAGES", ["it", "fr"]),

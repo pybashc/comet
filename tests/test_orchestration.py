@@ -1,12 +1,129 @@
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from databases import Database
+
+from comet.core.schema_specs import TORRENTS_TABLE_SPEC
 from comet.core.scrape import ScrapeContext
 from comet.services.orchestration import TorrentManager, scraper_manager, settings
+from comet.utils.parsing import load_cached_parsed
 
 
 class TorrentOrchestrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_recover_cached_titles_once_without_refreshing_age(self):
+        manager = TorrentManager(
+            "movie",
+            "tt38686316",
+            "tt38686316",
+            "Ghost Soldier",
+            2026,
+            None,
+            None,
+            None,
+            {},
+            False,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(f"sqlite+aiosqlite:///{Path(tmp) / 'cache.db'}")
+            async with db:
+                await db.execute(
+                    TORRENTS_TABLE_SPEC.create_sql.format(table_name="torrents")
+                )
+                await db.execute_many(
+                    """
+                    INSERT INTO torrents (media_id, info_hash, title, parsed_json, updated_at)
+                    VALUES ('tt38686316', :hash, :title, :parsed, 100)
+                    """,
+                    [
+                        {
+                            "hash": "a" * 40,
+                            "title": "Ghost.Soldier.2026.1080p.WEB-DL",
+                            "parsed": "{}",
+                        },
+                        {
+                            "hash": "b" * 40,
+                            "title": "Ghost.Soldier.2026.720p",
+                            "parsed": '{"raw_title":"old","unknown":true}',
+                        },
+                        {
+                            "hash": "c" * 40,
+                            "title": "Another.Movie.2026",
+                            "parsed": "bad",
+                        },
+                        {
+                            "hash": "d" * 40,
+                            "title": "Ghost.Soldier.1995",
+                            "parsed": "{}",
+                        },
+                    ],
+                )
+                with patch("comet.services.orchestration.database", db):
+                    await manager.get_cached_torrents()
+                    self.assertEqual(set(manager.torrents), {"a" * 40, "b" * 40})
+                    self.assertEqual(
+                        manager.torrents["a" * 40]["parsed"].resolution, "1080p"
+                    )
+                    self.assertEqual(manager.ready_to_cache, [])
+                    rows = await db.fetch_all(
+                        "SELECT * FROM torrents ORDER BY info_hash"
+                    )
+                    self.assertTrue(all(row["updated_at"] == 100 for row in rows))
+                    self.assertTrue(
+                        all(load_cached_parsed(row["parsed_json"]) for row in rows[:2])
+                    )
+                    self.assertEqual(
+                        [row["parsed_json"] for row in rows[2:]], ["bad", "{}"]
+                    )
+                    manager.torrents.clear()
+                    with patch.object(db, "execute_many") as write:
+                        await manager.get_cached_torrents()
+                    write.assert_not_called()
+                    self.assertEqual(len(manager.torrents), 2)
+
+    async def test_cache_recovery_respects_episode_even_if_write_fails(self):
+        manager = TorrentManager(
+            "series",
+            "tt123:1:1",
+            "tt123",
+            "Show",
+            2024,
+            None,
+            1,
+            1,
+            {},
+            False,
+        )
+        rows = [
+            {
+                "media_id": "tt123",
+                "info_hash": str(n) * 40,
+                "season_norm": 1,
+                "episode_norm": -1,
+                "episode": None,
+                "file_index": 0,
+                "title": f"Show.S01E0{n}.mkv",
+                "parsed_json": "{}",
+                "sources_json": "[]",
+                "size": 10,
+                "seeders": 2,
+                "tracker": "cache",
+                "updated_at": 1,
+            }
+            for n in (1, 2)
+        ]
+        with (
+            patch.object(manager, "_fetch_cached_rows", return_value=rows),
+            patch(
+                "comet.services.orchestration.database.execute_many",
+                side_effect=RuntimeError("write failed"),
+            ),
+        ):
+            await manager.get_cached_torrents()
+        self.assertEqual(set(manager.torrents), {"1" * 40})
+
     async def test_scrapers_receive_titles_selected_from_configured_languages(self):
         manager = TorrentManager(
             media_type="movie",
@@ -233,6 +350,14 @@ class TorrentOrchestrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertNotIn("a" * 40, manager.torrents)
         self.assertEqual(manager.torrents["b" * 40]["sources"], ["tracker:first"])
+
+        manager.torrents.clear()
+        with (
+            patch.object(manager, "_fetch_cached_rows", return_value=rows),
+            patch.object(manager, "_filter_torrents", side_effect=RuntimeError),
+        ):
+            await manager.get_cached_torrents()
+        self.assertEqual(set(manager.torrents), {"b" * 40})
 
     async def test_series_cache_projects_episode_children_without_losing_pack_title(
         self,

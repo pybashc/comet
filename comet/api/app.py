@@ -86,17 +86,19 @@ class LoguruMiddleware(BaseHTTPMiddleware):
             raise
         finally:
             process_time = time.perf_counter() - start_time
+            # The raw path may contain both an API token and encoded credentials.
+            route = _metrics_route(request)
             if instrument_request:
                 metrics.http_finished(
                     method,
-                    _metrics_route(request),
+                    route,
                     status_code,
                     process_time,
                     response_size,
                 )
             logger.log(
                 "API",
-                f"{method} {request.url.path} - {status_code} - {process_time:.2f}s",
+                f"{method} {route} - {status_code} - {process_time:.2f}s",
             )
         return response
 

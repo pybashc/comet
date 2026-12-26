@@ -6,7 +6,9 @@ import random
 import re
 import shutil
 import stat
+import time
 import zipfile
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import aiofiles
@@ -21,10 +23,25 @@ from comet.services.lock import DistributedLock
 from comet.utils.http_client import http_client_manager
 from comet.utils.lzstring import decompressFromEncodedURIComponent
 
-DMM_URL = "https://github.com/debridmediamanager/hashlists/zipball/main/"
+DMM_URL = "https://codeload.github.com/debridmediamanager/hashlists/zip/refs/heads/main"
 TEMP_DIR = "data/dmm_temp"
 LOCK_KEY = "dmm_ingest_lock"
 LOCK_TTL = 60
+
+
+def _retry_delay(retry_after: str | None, backoff: int) -> int:
+    if not retry_after:
+        return backoff
+    try:
+        seconds = int(retry_after)
+    except ValueError:
+        try:
+            seconds = (
+                int(parsedate_to_datetime(retry_after).timestamp() - time.time()) + 1
+            )
+        except (TypeError, ValueError, OverflowError):
+            return backoff
+    return max(backoff, seconds)
 
 
 class DMMIngester:
@@ -48,12 +65,19 @@ class DMMIngester:
         self.is_running = False
 
     async def _run_continuous(self):
+        backoff = 60
         while self.is_running:
+            delay = settings.DMM_INGEST_INTERVAL
             try:
                 lock = DistributedLock(LOCK_KEY, timeout=LOCK_TTL)
                 if await lock.acquire(wait_timeout=None):
                     try:
-                        await lock.run(self._ingest_cycle())
+                        retry = await lock.run(self._ingest_cycle(backoff))
+                        if retry is not None:
+                            delay = retry
+                            backoff = min(backoff * 2, 3600)
+                        else:
+                            backoff = 60
                     finally:
                         await lock.release()
                 else:
@@ -64,9 +88,9 @@ class DMMIngester:
             except Exception as e:
                 logger.error(f"Error in DMM ingestion cycle: {e}")
 
-            await asyncio.sleep(settings.DMM_INGEST_INTERVAL)
+            await asyncio.sleep(delay)
 
-    async def _ingest_cycle(self):
+    async def _ingest_cycle(self, backoff: int = 60) -> int | None:
         logger.log("DMM_INGEST", "Checking for DMM updates...")
 
         os.makedirs(TEMP_DIR, exist_ok=True)
@@ -77,6 +101,12 @@ class DMMIngester:
             timeout = aiohttp.ClientTimeout(total=None, sock_read=300)
             session = await http_client_manager.get_session()
             async with session.get(DMM_URL, timeout=timeout) as response:
+                if response.status == 429:
+                    delay = _retry_delay(response.headers.get("Retry-After"), backoff)
+                    logger.warning(
+                        f"DMM archive rate limited (429), retrying in {delay}s"
+                    )
+                    return delay
                 if response.status != 200:
                     logger.warning(
                         f"Failed to download DMM hashlists: {response.status}"

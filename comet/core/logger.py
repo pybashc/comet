@@ -309,9 +309,10 @@ def log_startup_info(settings):
             f"Protected Stremio API Prefix enabled: /s/{token_preview} ({token_source})",
         )
 
+    database_path = f": {settings.DATABASE_PATH}" if IS_SQLITE else ""
     replicas = ""
     if not IS_SQLITE:
-        replicas = f" - Read Replicas: {settings.DATABASE_READ_REPLICA_URLS}"
+        replicas = f" - Read Replicas: {len(settings.DATABASE_READ_REPLICA_URLS)}"
     force_ipv4_info = (
         f" - Force IPv4: {settings.DATABASE_FORCE_IPV4_RESOLUTION}"
         if not IS_SQLITE
@@ -324,7 +325,7 @@ def log_startup_info(settings):
 
     logger.log(
         "COMET",
-        f"Database ({settings.DATABASE_TYPE}): {settings.DATABASE_PATH if IS_SQLITE else censor_url(settings.DATABASE_URL)} - Batch Size: {settings.DATABASE_BATCH_SIZE} - TTL: metadata={settings.METADATA_CACHE_TTL}s, torrents={settings.TORRENT_CACHE_TTL}s, live_torrents={settings.LIVE_TORRENT_CACHE_TTL}s, debrid={settings.DEBRID_CACHE_TTL}s, metrics={settings.METRICS_CACHE_TTL}s - Debrid Ratio: {settings.DEBRID_CACHE_CHECK_RATIO} - Startup Cleanup Interval: {settings.DATABASE_STARTUP_CLEANUP_INTERVAL}s - Memory Trim Interval: {memory_trim_value}{force_ipv4_info}{replicas}",
+        f"Database ({settings.DATABASE_TYPE}){database_path} - Batch Size: {settings.DATABASE_BATCH_SIZE} - TTL: metadata={settings.METADATA_CACHE_TTL}s, torrents={settings.TORRENT_CACHE_TTL}s, live_torrents={settings.LIVE_TORRENT_CACHE_TTL}s, debrid={settings.DEBRID_CACHE_TTL}s, metrics={settings.METRICS_CACHE_TTL}s - Debrid Ratio: {settings.DEBRID_CACHE_CHECK_RATIO} - Startup Cleanup Interval: {settings.DATABASE_STARTUP_CLEANUP_INTERVAL}s - Memory Trim Interval: {memory_trim_value}{force_ipv4_info}{replicas}",
     )
 
     if IS_SQLITE:

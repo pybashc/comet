@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -19,6 +19,38 @@ from comet.observability.metrics import (
     load_auth_token,
     prepare_multiprocess_directory,
 )
+
+
+class RequestLoggingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_api_logs_only_redacted_route_templates(self):
+        middleware = app_module.LoguruMiddleware(AsyncMock())
+        request = Request(
+            {
+                "type": "http",
+                "method": "GET",
+                "headers": [],
+                "path": "/s/private-token/encoded-credentials/stream/movie/tt123.json",
+                "route": SimpleNamespace(
+                    path="/s/private-token/{config}/stream/{type}/{id}.json"
+                ),
+            }
+        )
+        next_handler = AsyncMock(
+            return_value=SimpleNamespace(status_code=200, headers={})
+        )
+        with (
+            patch.object(app_module, "STREMIO_API_PREFIX", "/s/private-token"),
+            patch.object(app_module.settings, "PROMETHEUS_ENABLED", False),
+            patch.object(app_module.logger, "log") as log,
+        ):
+            await middleware.dispatch(request, next_handler)
+            del request.scope["route"]
+            await middleware.dispatch(request, next_handler)
+        messages = str(log.call_args_list)
+        self.assertIn("GET /s/{token}/{config}/stream/", messages)
+        self.assertIn("GET unmatched", messages)
+        self.assertNotIn("private-token", messages)
+        self.assertNotIn("encoded-credentials", messages)
 
 
 class ObservabilityConfigurationTests(unittest.TestCase):

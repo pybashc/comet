@@ -56,6 +56,7 @@ _SCRAPER_MODE_FIELDS = (
     "SCRAPE_TORBOX",
     "SCRAPE_TORRENTSDB",
     "SCRAPE_PEERFLIX",
+    "SCRAPE_TROVESEARCH",
     "SCRAPE_CAULDRON",
     "SCRAPE_METEOR",
     "SCRAPE_ILCORSAROVIOLA",
@@ -223,6 +224,8 @@ class AppSettings(ServerSettings):
     SCRAPE_TORRENTSDB: bool | str = False
     SCRAPE_PEERFLIX: bool | str = False
     PEERFLIX_URL: str | list[str] = DEFAULT_PEERFLIX_URL
+    SCRAPE_TROVESEARCH: bool | str = False
+    TROVESEARCH_URL: str | list[str] = "https://trovesearch.org"
     SCRAPE_CAULDRON: bool | str = False
     CAULDRON_URL: str | list[str] = "https://cauldron.forthewizards.uk"
     SCRAPE_METEOR: bool | str = False
@@ -630,6 +633,7 @@ class AppSettings(ServerSettings):
         "ZILEAN_URL",
         "TORRENTIO_URL",
         "PEERFLIX_URL",
+        "TROVESEARCH_URL",
         "CAULDRON_URL",
         "METEOR_URL",
         "ILCORSAROVIOLA_URL",

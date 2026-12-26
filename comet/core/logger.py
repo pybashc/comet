@@ -591,6 +591,11 @@ def log_startup_info(settings):
 
     logger.log(
         "COMET",
+        f"TroveSearch Scraper: {settings.format_scraper_mode(settings.SCRAPE_TROVESEARCH)}",
+    )
+
+    logger.log(
+        "COMET",
         f"Cauldron Scraper: {settings.format_scraper_mode(settings.SCRAPE_CAULDRON)}",
     )
 

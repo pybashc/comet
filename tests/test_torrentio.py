@@ -5,6 +5,8 @@ from comet.scrapers.torrentio import TorrentioScraper
 
 
 class _Response:
+    status = 200
+
     def __init__(self, payload):
         self.payload = payload
 

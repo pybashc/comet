@@ -119,9 +119,20 @@ def select_debrid_refresh_hashes(
     *,
     had_cached_torrents: bool,
     use_account_scrape: bool,
+    services: set[str] | None = None,
 ) -> set[str]:
     if not current_hashes:
         return set()
+
+    if settings.DEBRID_CACHE_CHECK_RATIO == 1.0 and services:
+        # A positive result for one provider does not confirm another's cache.
+        return {
+            key
+            for key in current_hashes
+            if not all(
+                verified_cache_status.get(key, {}).get(service) for service in services
+            )
+        }
 
     verified_count = sum(
         any(service_map.values())
@@ -154,13 +165,19 @@ async def background_scrape(
         return
 
     async def run_scrape():
+        existing_hashes = set(torrent_manager.torrents)
         await torrent_manager.scrape_torrents(ScrapeContext.BACKGROUND)
 
-        if debrid_entries and torrent_manager.torrents:
+        new_torrents = {
+            key: torrent
+            for key, torrent in torrent_manager.torrents.items()
+            if key not in existing_hashes
+        }
+        if debrid_entries and new_torrents:
             await get_and_cache_multi_service_availability(
                 session,
                 debrid_entries,
-                torrent_manager.torrents,
+                new_torrents,
                 torrent_manager.media_id,
                 torrent_manager.media_only_id,
                 torrent_manager.search_season,
@@ -673,6 +690,7 @@ async def search_media(
         verified_service_cache_status,
         had_cached_torrents=cache_result.has_cached_torrents,
         use_account_scrape=use_account_scrape,
+        services={entry["service"] for entry in debrid_entries},
     )
 
     debrid_errors = {}

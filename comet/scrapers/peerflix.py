@@ -47,6 +47,7 @@ class PeerflixScraper(BaseScraper):
         try:
             streams = await fetch_streams(self.session, url, request)
         except Exception as e:
+            self.search_failed = True
             log_scraper_error("Peerflix", url, request.media_id, e)
             return []
 

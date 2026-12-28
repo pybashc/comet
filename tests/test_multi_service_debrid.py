@@ -3,12 +3,12 @@ import unittest
 from typing import ClassVar
 from unittest.mock import patch
 
+from comet.debrid.exceptions import DebridAuthError
 from comet.services.media_search import (
     check_multi_service_availability,
     get_and_cache_multi_service_availability,
     select_debrid_refresh_hashes,
 )
-from comet.debrid.exceptions import DebridAuthError
 from comet.utils.parsing import MediaScope
 
 
@@ -66,8 +66,41 @@ class _SelectiveDebridService:
 
 
 class MultiServiceDebridTests(unittest.IsolatedAsyncioTestCase):
+    def test_full_refresh_includes_old_unconfirmed_and_new_hashes(self):
+        current = {f"{i:040x}" for i in range(99)}
+        old = set(sorted(current)[:77])
+        confirmed = set(sorted(old)[:44])
+        with patch(
+            "comet.services.media_search.settings.DEBRID_CACHE_CHECK_RATIO", 1.0
+        ):
+            selected = select_debrid_refresh_hashes(
+                current,
+                old,
+                {key: {"torbox": True} for key in confirmed},
+                had_cached_torrents=True,
+                use_account_scrape=False,
+                services={"torbox"},
+            )
+        self.assertEqual(selected, current - confirmed)
+        self.assertEqual(len(selected), 55)
+
+    def test_full_refresh_checks_missing_provider_even_when_all_hashes_have_a_hit(self):
+        with patch(
+            "comet.services.media_search.settings.DEBRID_CACHE_CHECK_RATIO", 1.0
+        ):
+            selected = select_debrid_refresh_hashes(
+                {"a", "b"},
+                {"a", "b"},
+                {"a": {"first": True}, "b": {"first": True, "second": True}},
+                had_cached_torrents=True,
+                use_account_scrape=False,
+                services={"first", "second"},
+            )
+        self.assertEqual(selected, {"a"})
+
     def test_partial_cache_refresh_selects_only_new_hashes_at_zero_ratio(self):
         old_hash = "a" * 40
+        unconfirmed_hash = "c" * 40
         new_hash = "b" * 40
 
         with patch(
@@ -75,11 +108,12 @@ class MultiServiceDebridTests(unittest.IsolatedAsyncioTestCase):
             0.0,
         ):
             selected = select_debrid_refresh_hashes(
-                {old_hash, new_hash},
-                {old_hash},
+                {old_hash, unconfirmed_hash, new_hash},
+                {old_hash, unconfirmed_hash},
                 {old_hash: {"torbox": True}},
                 had_cached_torrents=True,
                 use_account_scrape=False,
+                services={"torbox"},
             )
 
         self.assertEqual(selected, {new_hash})

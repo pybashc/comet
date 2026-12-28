@@ -69,7 +69,18 @@ class BaseScraper(ABC):
         self.url = url
         self.name: str | None = None
         self.completed_entries: set[str] = set()
+        self.search_failed = False
         self.download_failures: Counter[str] = Counter()
+
+    async def gather_queries(
+        self, tasks: Iterable[tuple[str, Awaitable[T]]]
+    ) -> list[T]:
+        """Keep partial results and leave incomplete searches eligible for retry."""
+        entries = tuple(tasks)
+        results = await gather_with_error_logging(entries)
+        if len(results) < len(entries):
+            self.search_failed = True
+        return results
 
     def log_download_failures(self) -> None:
         for indexer, count in sorted(

@@ -35,9 +35,13 @@ class StremthruScraper(BaseScraper):
             async with self.session.get(
                 f"{self.url}/v0/torznab/api?t=search&imdbid={media_id}"
             ) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"HTTP {response.status}")
                 data_text = await response.text()
 
             root = ET.fromstring(data_text)
+            if root.tag == "error":
+                raise ValueError("Torznab returned an error")
 
             for item in root.findall(".//item"):
                 try:
@@ -88,6 +92,7 @@ class StremthruScraper(BaseScraper):
                     continue
 
         except Exception as e:
+            self.search_failed = True
             log_scraper_error("StremThru", self.url, request.media_only_id, e)
 
         return torrents

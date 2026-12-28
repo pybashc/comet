@@ -5,7 +5,6 @@ from urllib.parse import parse_qs, urlsplit
 from comet.scrapers.base import (
     BaseScraper,
     deduplicate_torrents,
-    gather_with_error_logging,
 )
 from comet.scrapers.models import ScrapeRequest, ScrapeResult
 from comet.services.torrent_manager import extract_trackers_from_magnet
@@ -129,7 +128,7 @@ class TroveSearchScraper(BaseScraper):
             if request.episode is not None:
                 suffix += f"E{request.episode:02d}"
 
-        results = await gather_with_error_logging(
+        results = await self.gather_queries(
             (f"TroveSearch query {title!r}", self._search(title + suffix))
             for title in dict.fromkeys(request.query_titles)
         )

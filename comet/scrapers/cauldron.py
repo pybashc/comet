@@ -42,6 +42,7 @@ class CauldronScraper(BaseScraper):
                 self.session, f"{self.url}/{P2P_CONFIG}", request
             )
         except Exception as e:
+            self.search_failed = True
             log_scraper_error("Cauldron", self.url, request.media_id, e)
             return []
 

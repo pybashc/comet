@@ -35,7 +35,7 @@ async def fetch_streams(session, url: str, request: ScrapeRequest) -> list[dict]
 
     streams = payload.get("streams") if isinstance(payload, dict) else None
     if not isinstance(streams, list):
-        return []
+        raise ValueError("Stremio response missing streams list")
     return [stream for stream in streams if isinstance(stream, dict)]
 
 

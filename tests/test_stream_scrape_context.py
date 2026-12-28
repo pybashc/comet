@@ -6,6 +6,38 @@ from comet.services.media_search import background_scrape
 
 
 class StreamScrapeContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_background_only_checks_new_hashes_once(self):
+        manager = AsyncMock()
+        manager.torrents = {"existing": {}}
+        lock = AsyncMock()
+        lock.acquire.return_value = True
+
+        async def run(operation):
+            return await operation
+
+        async def scrape(context):
+            self.assertIs(context, ScrapeContext.BACKGROUND)
+            manager.torrents.update(
+                {"existing": {"updated": True}, "new": {"size": 123}}
+            )
+
+        manager.scrape_torrents.side_effect = scrape
+        lock.run.side_effect = run
+        with (
+            patch("comet.services.media_search.DistributedLock", return_value=lock),
+            patch("comet.services.media_search.mark_scope_scraped"),
+            patch(
+                "comet.services.media_search.get_and_cache_multi_service_availability"
+            ) as check,
+        ):
+            for _ in range(2):
+                await background_scrape(
+                    manager, "tt123", [{"service": "torbox"}], "", None
+                )
+        check.assert_awaited_once()
+        self.assertEqual(check.await_args.args[2], {"new": {"size": 123}})
+        self.assertEqual(manager.scrape_torrents.await_count, 2)
+
     async def test_empty_cache_refresh_does_not_mark_scope_scraped(self):
         manager = AsyncMock()
         manager.torrents = {}

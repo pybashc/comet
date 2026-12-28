@@ -3,12 +3,10 @@ import html
 import re
 from urllib.parse import quote_plus
 
-from comet.core.logger import logger
 from comet.core.models import settings
 from comet.scrapers.base import (
     BaseScraper,
     deduplicate_torrents,
-    gather_with_error_logging,
 )
 from comet.scrapers.models import ScrapeRequest
 from comet.services.torrent_manager import extract_trackers_from_magnet
@@ -72,20 +70,20 @@ async def scrape_nyaa_page(
 
         async with session.get(url) as response:
             if response.status != 200:
-                logger.warning(
+                raise RuntimeError(
                     f"Failed to scrape Nyaa page {page} (consider reducing NYAA_MAX_CONCURRENT_PAGES): HTTP {response.status}"
                 )
-                return []
 
             html_content = await response.text()
             return extract_torrent_data(html_content)
 
 
 async def get_all_nyaa_pages(
-    session,
+    scraper: BaseScraper,
     query: str,
     semaphore: asyncio.Semaphore | None = None,
 ):
+    session = scraper.session
     all_torrents = []
 
     if semaphore is None:
@@ -95,8 +93,7 @@ async def get_all_nyaa_pages(
 
     async with semaphore, session.get(first_page_url) as response:
         if response.status != 200:
-            logger.warning(f"Failed to scrape Nyaa page 1: HTTP {response.status}")
-            return []
+            raise RuntimeError(f"Failed to scrape Nyaa page 1: HTTP {response.status}")
 
         first_page_text = await response.text()
 
@@ -110,7 +107,7 @@ async def get_all_nyaa_pages(
     last_page_number = int(last_page_matches[0])
 
     if last_page_number > 1:
-        page_results = await gather_with_error_logging(
+        page_results = await scraper.gather_queries(
             (
                 f"Nyaa query {query!r} page {page_number}",
                 scrape_nyaa_page(session, semaphore, query, page_number),
@@ -132,10 +129,10 @@ class NyaaScraper(BaseScraper):
     async def scrape(self, request: ScrapeRequest):
         torrents = []
         semaphore = asyncio.Semaphore(settings.NYAA_MAX_CONCURRENT_PAGES)
-        results = await gather_with_error_logging(
+        results = await self.gather_queries(
             (
                 f"Nyaa query {query!r} ({NYAA_BASE_URL})",
-                get_all_nyaa_pages(self.session, query, semaphore),
+                get_all_nyaa_pages(self, query, semaphore),
             )
             for query in request.query_titles
         )

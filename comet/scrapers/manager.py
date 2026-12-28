@@ -101,6 +101,8 @@ class ScraperManager:
         try:
             async with asyncio.timeout(timeout):
                 results = await scraper.scrape(request)
+                if getattr(scraper, "search_failed", False) is True:
+                    outcome = "error"
         except TimeoutError:
             outcome = "timeout"
             logger.warning(

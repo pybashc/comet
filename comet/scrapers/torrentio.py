@@ -2,6 +2,7 @@ import re
 
 from comet.core.logger import log_scraper_error
 from comet.scrapers.base import BaseScraper
+from comet.scrapers.helpers.stremio import fetch_streams
 from comet.scrapers.models import ScrapeRequest
 from comet.utils.formatting import size_to_bytes
 
@@ -56,21 +57,13 @@ class TorrentioScraper(BaseScraper):
     async def scrape(self, request: ScrapeRequest):
         torrents = []
         try:
-            async with self.session.get(
-                f"{self.url}/stream/{request.media_type}/{request.media_id}.json",
-            ) as response:
-                results = await response.json()
-
-            if not isinstance(results, dict) or not isinstance(
-                results.get("streams"), list
-            ):
-                return []
-
-            for torrent in results["streams"]:
+            streams = await fetch_streams(self.session, self.url, request)
+            for torrent in streams:
                 parsed = self._parse_stream(torrent)
                 if parsed is not None:
                     torrents.append(parsed)
         except Exception as e:
+            self.search_failed = True
             log_scraper_error("Torrentio", self.url, request.media_id, e)
 
         return torrents

@@ -1,10 +1,12 @@
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from comet.core.scrape import ScrapeContext
 from comet.scrapers.manager import ScraperManager, network_manager, settings
+from comet.scrapers.meteor import MeteorScraper
 from comet.scrapers.models import ScrapeRequest
+from comet.scrapers.trovesearch import TroveSearchScraper
 from comet.utils.network_manager import AsyncClientWrapper
 
 
@@ -292,6 +294,65 @@ class ScraperManagerTaskTests(unittest.IsolatedAsyncioTestCase):
             await results.aclose()
 
         self.assertTrue(slow_cancelled.is_set())
+
+    async def test_background_retries_rate_limit_but_skips_valid_empty_search(self):
+        manager = ScraperManager.__new__(ScraperManager)
+        manager.scrapers = {"MeteorScraper": MeteorScraper}
+        request = ScrapeRequest(
+            media_type="movie", media_id="tt123", media_only_id="tt123", title="Film"
+        )
+        session = MagicMock()
+        urls = ["https://empty.test", "https://busy.test"]
+
+        def get(url):
+            response = MagicMock()
+            response.__aenter__.return_value = response
+            response.status = (
+                429 if url.startswith(urls[1]) and session.get.call_count <= 2 else 200
+            )
+            response.json = AsyncMock(return_value={"streams": []})
+            return response
+
+        session.get.side_effect = get
+        with (
+            patch.object(settings, "SCRAPE_METEOR", "both"),
+            patch.object(settings, "METEOR_URL", urls),
+            patch.object(network_manager, "get_client", return_value=session),
+        ):
+            live = {
+                name: (outcome, completed)
+                async for name, _, _, outcome, completed in manager.scrape_all(request)
+            }
+            self.assertEqual(live["Meteor #1"], ("success", {"Meteor #1"}))
+            self.assertEqual(live["Meteor #2"], ("error", set()))
+            request.context = ScrapeContext.BACKGROUND
+            request.skip_scrapers = frozenset().union(
+                *(keys for _, keys in live.values())
+            )
+            background = [
+                (name, outcome)
+                async for name, _, _, outcome, _ in manager.scrape_all(request)
+            ]
+        self.assertEqual(background, [("Meteor #2", "success")])
+
+    async def test_failed_alias_keeps_partial_results_and_allows_retry(self):
+        manager = ScraperManager.__new__(ScraperManager)
+        scraper = TroveSearchScraper(manager, None, "https://trove.test")
+        request = ScrapeRequest(
+            media_type="movie",
+            media_id="tt123",
+            media_only_id="tt123",
+            title="Film",
+            search_titles=("Film", "Alias"),
+        )
+        record = {"infoHash": "a" * 40}
+        scraper._search = AsyncMock(side_effect=[RuntimeError("HTTP 429"), [record]])
+        _, results, _, outcome, completed = await manager._scrape_wrapper(
+            "TroveSearch #1", scraper, request, timeout=3
+        )
+        self.assertEqual(results, [record])
+        self.assertEqual(outcome, "error")
+        self.assertFalse(completed)
 
     async def test_skip_scrapers_matches_instances_across_contexts(self):
         constructed = []

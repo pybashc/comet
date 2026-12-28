@@ -42,6 +42,8 @@ def _jackett_result(token):
 
 
 class _StremthruResponse:
+    status = 200
+
     def __init__(self, body):
         self.body = body
 

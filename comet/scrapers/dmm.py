@@ -46,6 +46,7 @@ class DMMScraper(BaseScraper):
                     }
                 )
         except Exception as e:
+            self.search_failed = True
             logger.warning(
                 f"Exception while getting torrents for {request.title} with DMM: {e}"
             )

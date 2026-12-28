@@ -194,6 +194,9 @@ class TorrentManager:
                 "updatedAt": self.live_result_timestamp,
             }
 
+        # The background pass reuses this manager. Only enqueue each batch once.
+        self.ready_to_cache.clear()
+
     async def _fetch_cached_rows(self, media_id: str):
         where_clause, params = build_torrent_cache_where(
             media_id,

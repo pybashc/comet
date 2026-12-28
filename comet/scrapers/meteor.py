@@ -9,6 +9,7 @@ class MeteorScraper(BaseScraper):
         try:
             streams = await fetch_streams(self.session, self.url, request)
         except Exception as e:
+            self.search_failed = True
             log_scraper_error("Meteor", self.url, request.media_id, e)
             return []
 

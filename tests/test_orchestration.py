@@ -13,6 +13,55 @@ from comet.utils.parsing import load_cached_parsed
 
 
 class TorrentOrchestrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_background_does_not_requeue_live_results(self):
+        manager = TorrentManager(
+            "movie",
+            "tt123",
+            "tt123",
+            "Ghost Soldier",
+            2026,
+            None,
+            None,
+            None,
+            {},
+            False,
+        )
+        key = "a" * 40
+
+        async def scrape(request):
+            if request.context == ScrapeContext.LIVE:
+                yield (
+                    "Test",
+                    [
+                        {
+                            "infoHash": key,
+                            "title": "Ghost.Soldier.2026.1080p",
+                            "size": 100,
+                            "sources": [],
+                            "seeders": 1,
+                            "fileIndex": None,
+                            "tracker": "Test",
+                        }
+                    ],
+                    0.1,
+                    "success",
+                    {"Test"},
+                )
+            else:
+                self.assertIn("Test", request.skip_scrapers)
+
+        with (
+            patch.object(scraper_manager, "scrape_all", new=scrape),
+            patch(
+                "comet.services.orchestration.torrent_update_queue.add_torrent_infos"
+            ) as enqueue,
+        ):
+            await manager.scrape_torrents(ScrapeContext.LIVE)
+            manager.torrents[key]["fileIndex"] = 4
+            await manager.scrape_torrents(ScrapeContext.BACKGROUND)
+        enqueue.assert_awaited_once()
+        self.assertEqual(manager.torrents[key]["fileIndex"], 4)
+
     async def test_recover_cached_titles_once_without_refreshing_age(self):
         manager = TorrentManager(
             "movie",

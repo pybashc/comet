@@ -71,15 +71,19 @@ class BitmagnetScraper(BaseScraper):
             async with self.session.get(
                 f"{self.url}/torznab/api", params=params
             ) as response:
+                if response.status != 200:
+                    raise RuntimeError(f"HTTP {response.status}")
                 data_text = await response.text()
-                if not data_text.strip():
-                    return []
                 root = ET.fromstring(data_text)
+                if root.tag == "error":
+                    raise ValueError("Torznab returned an error")
                 return self.parse_items(root)
         except ET.ParseError as e:
+            self.search_failed = True
             logger.warning(f"Error parsing BitMagnet page offset={offset}: {e}")
             return []
         except Exception as e:
+            self.search_failed = True
             logger.warning(f"Error scraping BitMagnet page offset={offset}: {e}")
             return []
 
